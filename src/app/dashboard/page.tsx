@@ -249,6 +249,37 @@ export default function Dashboard() {
     router.push(`/itinerary/${itinerary.id}?${queryString}`);
   }
 
+  const [copyingId, setCopyingId] = useState<number | null>(null);
+
+  const handleCopyItinerary = async (itinerary: Itinerary, e: React.MouseEvent) => {
+    e.stopPropagation(); // Prevent row click
+    if (!itinerary.id || copyingId !== null) return;
+
+    setCopyingId(itinerary.id);
+    try {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/itineraries/${itinerary.id}/copy`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${localStorage.getItem('token')}`,
+        },
+      });
+
+      if (!response.ok) {
+        window.alert("Failed to copy itinerary. Please try again.");
+        return;
+      }
+
+      // Open the new copy so the planner can change hotels, dates, etc.
+      const copy: Itinerary = await response.json();
+      handleEditItinerary(copy);
+    } catch (error) {
+      console.error("Error copying itinerary:", error);
+      window.alert("Failed to copy itinerary. Please try again.");
+    } finally {
+      setCopyingId(null);
+    }
+  }
+
   const handleDeleteItinerary = async (itinerary: Itinerary, e: React.MouseEvent) => {
     e.stopPropagation(); // Prevent row click
     if (!window.confirm(`Are you sure you want to delete itinerary ${itinerary.reservationNumber}? This action cannot be undone.`)) {
@@ -406,7 +437,7 @@ export default function Dashboard() {
                     {col} {sortColumn === columnMapping[col] ? (sortOrder === "asc" ? "▲" : "▼") : ""}
                   </th>
                 ))}
-                {(userRole === "ADMIN" || username === "cleontopoulos") && <th className="p-2 border text-sm">Actions</th>}
+                <th className="p-2 border text-sm">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -462,17 +493,25 @@ export default function Dashboard() {
 
                     return <td key={col} className="p-2 border text-sm">{value.toString()}</td>;
                   })}
-                  {(userRole === "ADMIN" || username === "cleontopoulos") && (
-                    <td className="p-2 border text-sm text-center">
+                  <td className="p-2 border text-sm text-center whitespace-nowrap">
+                    <button
+                      onClick={(e) => handleCopyItinerary(itinerary, e)}
+                      disabled={copyingId !== null}
+                      className="text-blue-600 hover:text-blue-800 transition duration-150 text-sm font-semibold disabled:text-gray-400 disabled:cursor-wait"
+                      title="Copy itinerary"
+                    >
+                      {copyingId === itinerary.id ? "Copying…" : "Copy"}
+                    </button>
+                    {(userRole === "ADMIN" || username === "cleontopoulos") && (
                       <button
                         onClick={(e) => handleDeleteItinerary(itinerary, e)}
-                        className="text-red-600 hover:text-red-800 transition duration-150 text-lg font-bold"
+                        className="ml-3 text-red-600 hover:text-red-800 transition duration-150 text-lg font-bold"
                         title="Delete itinerary"
                       >
                         ×
                       </button>
-                    </td>
-                  )}
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
