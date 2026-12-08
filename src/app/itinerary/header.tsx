@@ -2,7 +2,11 @@
 
 import { useEffect, useState, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import { FiEdit, FiCamera } from "react-icons/fi";
+import { FiEdit, FiCamera, FiFeather } from "react-icons/fi";
+
+// Matches ItineraryService.COVER_NOTE_MAX_LENGTH on the backend
+const COVER_NOTE_MAX_LENGTH = 120;
+const DEFAULT_COVER_NOTE = "Every detail planned just for you.";
 
 interface HeaderProps {
   itineraryId: number;
@@ -24,6 +28,10 @@ export default function Header({ itineraryId, retailPrice, netPrice }: HeaderPro
   const [netCost, setNetCost] = useState<number>(netPrice);
   const [isEditingTitle, setIsEditingTitle] = useState<boolean>(false);
   const [isEditingLeadName, setIsEditingLeadName] = useState<boolean>(false);
+  const [coverNote, setCoverNote] = useState<string>("");
+  const [coverNoteDraft, setCoverNoteDraft] = useState<string>("");
+  const [isEditingCoverNote, setIsEditingCoverNote] = useState<boolean>(false);
+  const [isSavingCoverNote, setIsSavingCoverNote] = useState<boolean>(false);
 
   // Refs to track previous values
   const isFirstRender = useRef(true);
@@ -77,6 +85,7 @@ export default function Header({ itineraryId, retailPrice, netPrice }: HeaderPro
           setTripCost(data.tripPrice ?? tripCost)
           setNetCost(data.netPrice ?? netCost)
           setCoverImage(data.coverImageUrl ?? "")
+          setCoverNote(data.coverNote ?? "")
           prevTitle.current = data.name ?? title;
           prevLeadName.current = data.leadName ?? leadName;
         }).catch(error => console.error("Error fetching itinerary:", error))
@@ -129,6 +138,33 @@ export default function Header({ itineraryId, retailPrice, netPrice }: HeaderPro
       reader.readAsDataURL(file);
     } catch (error) {
       console.error("Error uploading image:", error);
+    }
+  };
+
+  const openCoverNote = () => {
+    setCoverNoteDraft(coverNote);
+    setIsEditingCoverNote(true);
+  };
+
+  const saveCoverNote = async () => {
+    setIsSavingCoverNote(true);
+    try {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/itineraries/${itineraryId}/cover-note`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({ coverNote: coverNoteDraft.trim() }),
+      });
+      if (!response.ok) throw new Error(await response.text());
+      setCoverNote(coverNoteDraft.trim());
+      setIsEditingCoverNote(false);
+    } catch (error) {
+      console.error("Error saving cover note:", error);
+      alert("The cover note couldn't be saved. Please try again.");
+    } finally {
+      setIsSavingCoverNote(false);
     }
   };
 
@@ -283,6 +319,56 @@ export default function Header({ itineraryId, retailPrice, netPrice }: HeaderPro
           Profit: {tripCost > 0 ? `€${(tripCost - netCost).toLocaleString()} (${parseFloat(((tripCost - netCost) / tripCost * 100).toFixed(2))}%)` : "N/A"}
         </p>
       </div>
+
+      {/* Edit PDF Cover Note Button (Bottom Right, left of the camera) */}
+      <button
+        className="absolute bottom-2 right-10 bg-white bg-opacity-50 p-1 rounded-full hover:bg-opacity-75 transition"
+        onClick={openCoverNote}
+        title="Edit PDF cover note"
+      >
+        <FiFeather className="text-gray-700 text-base" />
+      </button>
+
+      {isEditingCoverNote && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-40">
+          <div className="bg-white rounded-lg shadow-xl w-[420px] p-5">
+            <h3 className="text-lg font-semibold text-gray-800">PDF cover note</h3>
+            <p className="text-xs text-gray-500 mt-1">
+              Shown as the handwritten note on the itinerary PDF&apos;s cover, signed with your first name.
+              Leave it empty to use &ldquo;{DEFAULT_COVER_NOTE}&rdquo;
+            </p>
+            <textarea
+              value={coverNoteDraft}
+              onChange={(e) => setCoverNoteDraft(e.target.value)}
+              maxLength={COVER_NOTE_MAX_LENGTH}
+              rows={3}
+              placeholder={DEFAULT_COVER_NOTE}
+              className="mt-3 w-full border border-gray-300 rounded p-2 text-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
+              autoFocus
+            />
+            <div className="flex items-center justify-between mt-2">
+              <span className="text-xs text-gray-400">
+                {coverNoteDraft.length}/{COVER_NOTE_MAX_LENGTH}
+              </span>
+              <div className="flex space-x-2">
+                <button
+                  onClick={() => setIsEditingCoverNote(false)}
+                  className="text-sm px-3 py-1 rounded bg-gray-200 hover:bg-gray-300 text-gray-700"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={saveCoverNote}
+                  disabled={isSavingCoverNote}
+                  className="text-sm px-3 py-1 rounded bg-green-600 hover:bg-green-700 text-white disabled:opacity-50"
+                >
+                  {isSavingCoverNote ? "Saving..." : "Save"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Change Cover Photo Button (Bottom Right) */}
       <button
