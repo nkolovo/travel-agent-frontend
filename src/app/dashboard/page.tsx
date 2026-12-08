@@ -32,6 +32,19 @@ const columnMapping: Record<string, keyof Itinerary | "profit" | "profitPercenta
   "Travel Docs Sent": "docsSent",
 };
 
+const STATUS_OPTIONS = ["Proposal", "Template", "Active", "Sold", "Completed", "Canceled", "Archived"];
+const DEFAULT_STATUS = "Proposal";
+
+const STATUS_STYLES: Record<string, string> = {
+  Proposal: "bg-blue-100 text-blue-800 border-blue-200",
+  Template: "bg-purple-100 text-purple-800 border-purple-200",
+  Active: "bg-amber-100 text-amber-800 border-amber-200",
+  Sold: "bg-green-100 text-green-800 border-green-200",
+  Completed: "bg-teal-100 text-teal-800 border-teal-200",
+  Canceled: "bg-red-100 text-red-800 border-red-200",
+  Archived: "bg-gray-200 text-gray-700 border-gray-300",
+};
+
 export default function Dashboard() {
   const [itineraries, setItineraries] = useState<Itinerary[]>([]);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
@@ -113,6 +126,48 @@ export default function Dashboard() {
         setItineraries(data);
       })
       .catch((err) => console.error("Error fetching itineraries:", err));
+  };
+
+  const flashToast = (message: string) => {
+    setSuccessMessage(message);
+    setShowSuccessToast(true);
+    setTimeout(() => setShowSuccessToast(false), 3000);
+  };
+
+  // Optimistically update one field on the dashboard, then save it; roll back if the save fails.
+  const saveDashboardField = async (
+    itinerary: Itinerary,
+    field: "status" | "docsSent",
+    value: string | boolean,
+    path: string,
+  ) => {
+    const previous = itinerary[field];
+    setItineraries((prev) => prev.map((it) => (it.id === itinerary.id ? { ...it, [field]: value } : it)));
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/itineraries/${itinerary.id}/${path}`, {
+        method: "PATCH",
+        headers: {
+          "Authorization": `Bearer ${localStorage.getItem("token")}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ [field]: value }),
+      });
+      if (!res.ok) throw new Error(`Request error: ${res.status}`);
+    } catch (error) {
+      console.error(`Error updating ${field}:`, error);
+      setItineraries((prev) => prev.map((it) => (it.id === itinerary.id ? { ...it, [field]: previous } : it)));
+      window.alert("Couldn't save that change. Please try again.");
+    }
+  };
+
+  const handleStatusChange = (itinerary: Itinerary, status: string) => {
+    saveDashboardField(itinerary, "status", status, "status");
+  };
+
+  const handleToggleDocsSent = (itinerary: Itinerary) => {
+    const next = !itinerary.docsSent;
+    saveDashboardField(itinerary, "docsSent", next, "docs-sent");
+    flashToast(`Travel docs marked as ${next ? "sent" : "not sent"}`);
   };
 
   const handleSort = (column: keyof Itinerary | "profit" | "profitPercentage") => {
@@ -203,7 +258,7 @@ export default function Dashboard() {
       numTravelers: newItinerary.numTravelers,
       tripPrice: 0,
       netPrice: 0,
-      status: "Proposal",
+      status: DEFAULT_STATUS,
       client: newItinerary.leadName,
     };
 
@@ -485,8 +540,38 @@ export default function Dashboard() {
                     } if (property === "netPrice") {
                       value = value ? `€${value.toLocaleString()}` : "N/A";
                     } else if (property === "docsSent") {
-                      value = value ? "Yes" : "No";
-                      return <td key={col} className={`p-2 border text-sm ${value === "Yes" ? 'bg-green-500' : 'bg-red-500 text-white'}`}>{value.toString()}</td>;
+                      const sent = Boolean(value);
+                      return (
+                        <td key={col} className="p-2 border text-sm text-center" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDocsSent(itinerary)}
+                            title={sent ? "Travel docs sent. Click to mark as not sent." : "Travel docs not sent. Click to mark as sent."}
+                            aria-label={sent ? "Travel docs sent" : "Travel docs not sent"}
+                            className={`inline-flex items-center justify-center w-8 h-8 rounded-full text-lg font-bold transition duration-150 ${sent ? "bg-green-100 text-green-600 hover:bg-green-200" : "bg-red-100 text-red-600 hover:bg-red-200"}`}
+                          >
+                            {sent ? "✓" : "✗"}
+                          </button>
+                        </td>
+                      );
+                    } else if (property === "status") {
+                      const status = (value as string) || DEFAULT_STATUS;
+                      // Keep any older status value visible even if it isn't in the current list
+                      const options = STATUS_OPTIONS.includes(status) ? STATUS_OPTIONS : [status, ...STATUS_OPTIONS];
+                      return (
+                        <td key={col} className="p-2 border text-sm text-center" onClick={(e) => e.stopPropagation()}>
+                          <select
+                            value={status}
+                            onChange={(e) => handleStatusChange(itinerary, e.target.value)}
+                            aria-label="Status"
+                            className={`px-2 py-1 rounded-full border text-xs font-semibold cursor-pointer ${STATUS_STYLES[status] ?? "bg-white text-gray-800 border-gray-300"}`}
+                          >
+                            {options.map((opt) => (
+                              <option key={opt} value={opt}>{opt}</option>
+                            ))}
+                          </select>
+                        </td>
+                      );
                     } else {
                       value = value ?? "N/A";
                     }
