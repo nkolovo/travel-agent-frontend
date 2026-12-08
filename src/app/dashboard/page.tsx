@@ -32,17 +32,25 @@ const columnMapping: Record<string, keyof Itinerary | "profit" | "profitPercenta
   "Travel Docs Sent": "docsSent",
 };
 
-const STATUS_OPTIONS = ["Proposal", "Template", "Active", "Sold", "Completed", "Canceled", "Archived"];
-const DEFAULT_STATUS = "Proposal";
+const STATUS_OPTIONS = ["Active", "Sold", "Completed", "Cancelled", "Archived", "Template"];
+const DEFAULT_STATUS = "Active";
+
+// Older names the backend renames at startup; mapped here too so nothing old ever shows.
+const RENAMED_STATUSES: Record<string, string> = {
+  Proposal: "Active",
+  Canceled: "Cancelled",
+};
+
+const normalizeStatus = (status?: string | null) =>
+  !status || !status.trim() ? DEFAULT_STATUS : RENAMED_STATUSES[status] ?? status;
 
 const STATUS_STYLES: Record<string, string> = {
-  Proposal: "bg-blue-100 text-blue-800 border-blue-200",
-  Template: "bg-purple-100 text-purple-800 border-purple-200",
   Active: "bg-amber-100 text-amber-800 border-amber-200",
   Sold: "bg-green-100 text-green-800 border-green-200",
   Completed: "bg-teal-100 text-teal-800 border-teal-200",
-  Canceled: "bg-red-100 text-red-800 border-red-200",
+  Cancelled: "bg-red-100 text-red-800 border-red-200",
   Archived: "bg-gray-200 text-gray-700 border-gray-300",
+  Template: "bg-purple-100 text-purple-800 border-purple-200",
 };
 
 export default function Dashboard() {
@@ -553,7 +561,7 @@ export default function Dashboard() {
                         </td>
                       );
                     } else if (property === "status") {
-                      const status = (value as string) || DEFAULT_STATUS;
+                      const status = normalizeStatus(value as string);
                       // Keep any older status value visible even if it isn't in the current list
                       const options = STATUS_OPTIONS.includes(status) ? STATUS_OPTIONS : [status, ...STATUS_OPTIONS];
                       return (
