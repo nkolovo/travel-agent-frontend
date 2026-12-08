@@ -57,33 +57,15 @@ const DateList: React.FC<DateListProps> = ({ itineraryId, dates, selectedDate, o
           throw new Error(`Request error: ${res.status}`);
         return res.json()
       })
-      .catch(error => { console.warn(date), console.warn("Error saving changes to date ", error) })
+      .catch(error => { console.warn(date); console.warn("Error saving changes to date ", error); })
   }
 
   const saveMultipleDates = async (datesToSave: Date[]) => {
-    // TODO: Replace with your actual bulk update endpoint
-    // For now, call individual updates in parallel
-    await Promise.all(
-      datesToSave.map(date =>
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/itineraries/update/date`, {
-          method: "PATCH",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${localStorage.getItem("token")}`,
-          },
-          body: JSON.stringify(date),
-        })
-          .then(res => {
-            if (!res.ok)
-              throw new Error(`Request error: ${res.status}`);
-            return res.json()
-          })
-          .catch(error => { 
-            console.warn(date); 
-            console.warn("Error saving changes to date ", error) 
-          })
-      )
-    );
+    // Save one at a time: each save recomputes the trip's arrival/departure from the
+    // stored days, so parallel saves could race and leave the old range behind
+    for (const date of datesToSave) {
+      await saveChanges(date);
+    }
   }
 
   useEffect(() => {
@@ -99,7 +81,7 @@ const DateList: React.FC<DateListProps> = ({ itineraryId, dates, selectedDate, o
       }
       // If dates is different than prevDates (if it was updated and hasn't been saved), find the different dates and save them
       if (dates.length === prevDates.length && prevDates !== dates) {
-        const modifiedDate = dates.find((newDate, index) => {
+        const modifiedDates = dates.filter((newDate, index) => {
           const prevDate = prevDates[index];
           return (
             prevDate.name !== newDate.name ||
@@ -107,8 +89,8 @@ const DateList: React.FC<DateListProps> = ({ itineraryId, dates, selectedDate, o
             prevDate.date !== newDate.date
           );
         });
-        if (modifiedDate) {
-          saveChanges(modifiedDate);
+        if (modifiedDates.length > 0) {
+          saveMultipleDates(modifiedDates);
           setPrevDates(dates.map(date => ({ ...date }))); // Update prevDates after saving
         }
       }
