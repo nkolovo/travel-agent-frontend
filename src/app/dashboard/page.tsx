@@ -371,18 +371,16 @@ export default function Dashboard() {
     setIsSupplierModalOpen(true);
   }
 
-  const closeItemModal = () => {
+  // The modals pass back the saved record only after the backend confirmed the save;
+  // closing them with Close or X passes nothing, so no toast is shown.
+  const closeItemModal = (savedItem?: unknown) => {
     setIsItemModalOpen(false);
-    setSuccessMessage("Item saved successfully");
-    setShowSuccessToast(true);
-    setTimeout(() => setShowSuccessToast(false), 3000);
+    if (savedItem) flashToast("Item saved successfully");
   };
 
-  const closeSupplierModal = () => {
+  const closeSupplierModal = (savedSupplier?: unknown) => {
     setIsSupplierModalOpen(false);
-    setSuccessMessage("Supplier saved successfully");
-    setShowSuccessToast(true);
-    setTimeout(() => setShowSuccessToast(false), 3000);
+    if (savedSupplier) flashToast("Supplier saved successfully");
   };
 
   return (

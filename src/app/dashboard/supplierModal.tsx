@@ -15,7 +15,6 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
     const [supplierCompanies, setSupplierCompanies] = useState<string[]>([]);
     const [supplierCompany, setSupplierCompany] = useState<string | null>(null);
     const [isManualSupplierEntry, setIsManualSupplierEntry] = useState(false);
-    const [showSuccessToast, setShowSuccessToast] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const supplierCompanyRef = useRef<HTMLDivElement>(null);
     const supplierNameRef = useRef<HTMLDivElement>(null);
@@ -44,29 +43,26 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
                 deleted: false
             };
 
-            await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/suppliers/save`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${localStorage.getItem("token")}`,
-                },
-                body: JSON.stringify(supplierData),
-            })
-                .then(async res => {
-                    if (!res.ok)
-                        throw new Error(`Request error: ${res.status}`);
-                    setSupplierCompanies([...supplierCompanies, company]);
-                    setSupplierInput(company);
-                    setSupplierCompany(company);
-                })
-                .catch(error => { 
-                    console.warn("Error saving new supplier. ", error);
-                    setIsSaving(false);
-                })
-            if (closeModalSupplier) {
-                setShowSuccessToast(true);
-                setTimeout(() => setShowSuccessToast(false), 3000);
-                closeModalSupplier();
+            try {
+                const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/suppliers/save`, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Authorization": `Bearer ${localStorage.getItem("token")}`,
+                    },
+                    body: JSON.stringify(supplierData),
+                });
+                if (!res.ok)
+                    throw new Error(`The server could not save it (error ${res.status}).`);
+                const id = await res.json();
+                setIsSaving(false);
+                // Only report success once the backend confirmed the save
+                if (closeModalSupplier) closeModalSupplier({ ...supplierData, id } as Supplier);
+            } catch (error) {
+                console.warn("Error saving supplier. ", error);
+                setIsSaving(false);
+                const reason = error instanceof Error ? error.message : String(error);
+                window.alert(`Supplier was not saved. ${reason} Please try again.`);
             }
         } else {
             setIsSaving(false);
@@ -312,11 +308,6 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
                     <button className="modal-button-close" onClick={() => (closeModalSupplier && closeModalSupplier())}>Close</button>
                 </div>
             </div>
-            {showSuccessToast && (
-                <div className="toast-notification">
-                    <span>✓ Supplier saved successfully</span>
-                </div>
-            )}
         </div>
     );
 };

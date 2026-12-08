@@ -401,7 +401,10 @@ const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModa
                     setSupplierUrl(newSupplierUrl);
                     supplierUrlRef.current!.innerHTML = newSupplierUrl;
                 })
-                .catch(error => { console.warn("Error saving new supplier. ", error) })
+                .catch(error => {
+                    console.warn("Error saving new supplier. ", error);
+                    window.alert("Supplier was not saved. Please try again.");
+                })
         } else {
             window.alert("Please enter at least the supplier company.");
         }
@@ -535,93 +538,62 @@ const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModa
             } as Item;
         }
 
-        if (isActivity) {
-            await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/dates/saveDateItem`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${localStorage.getItem("token")}`,
-                },
-                body: JSON.stringify(objectToSave),
-            })
-                .then(async res => {
-                    if (!res.ok)
-                        throw new Error(`Request error: ${res.status}`);
-                })
-                .catch(error => { console.warn(objectToSave), console.warn("Error saving changes to activity. ", error) })
-        }
-        else
-            await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/items/save`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "Authorization": `Bearer ${localStorage.getItem("token")}`,
-                },
-                body: JSON.stringify(objectToSave),
-            })
-                .then(async res => {
-                    if (!res.ok)
-                        throw new Error(`Request error: ${res.status}`);
-                    const id = await res.json();
-                    objectToSave.id = id;
-                })
-                .catch(error => { console.warn(objectToSave), console.warn("Error saving changes to item ", error) })
+        const authHeader = { "Authorization": `Bearer ${localStorage.getItem("token")}` };
 
-        // Upload PDF attachment to backend (only if it's a new File, not an existing URL)
-        if (pdfAttachment && pdfAttachment instanceof File) {
-            const formData = new FormData();
-            formData.append("file", pdfAttachment);
-
-            try {
-                const response = await fetch(
-                    `${process.env.NEXT_PUBLIC_API_URL}/api/date-items/upload-pdf`,
-                    {
-                        method: "POST",
-                        headers: {
-                            "Authorization": `Bearer ${localStorage.getItem("token")}`,
-                        },
-                        body: formData,
-                    }
-                );
-                if (!response.ok) throw new Error("Could not save PDF");
-            } catch (error) {
-                console.error("Error uploading PDF:", error);
+        try {
+            // Upload attachments first, so a failed upload never leaves a half-saved item behind.
+            // Upload PDF attachment to backend (only if it's a new File, not an existing URL)
+            if (pdfAttachment && pdfAttachment instanceof File) {
+                const formData = new FormData();
+                formData.append("file", pdfAttachment);
+                const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/date-items/upload-pdf`, {
+                    method: "POST",
+                    headers: authHeader,
+                    body: formData,
+                });
+                if (!response.ok) throw new Error(`Could not upload the PDF (error ${response.status}).`);
             }
-        }
 
-        // Upload new images to backend (send all files at once)
-        if (imageFiles.length > 0) {
-            const formData = new FormData();
-
-            // Append all files with the same key name for array handling
-            imageFiles.forEach((file, index) => {
-                formData.append("files", file);
-            });
-
-            try {
-                const response = await fetch(
-                    `${process.env.NEXT_PUBLIC_API_URL}/api/images/upload-images`,
-                    {
-                        method: "POST",
-                        headers: {
-                            "Authorization": `Bearer ${localStorage.getItem("token")}`,
-                        },
-                        body: formData,
-                    }
-                );
-                if (!response.ok) throw new Error("Could not save images");
-            } catch (error) {
-                console.error("Error uploading images:", error);
+            // Upload new images to backend (send all files at once)
+            if (imageFiles.length > 0) {
+                const formData = new FormData();
+                imageFiles.forEach(file => formData.append("files", file));
+                const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/images/upload-images`, {
+                    method: "POST",
+                    headers: authHeader,
+                    body: formData,
+                });
+                if (!response.ok) throw new Error(`Could not upload the images (error ${response.status}).`);
             }
+
+            const response = await fetch(
+                `${process.env.NEXT_PUBLIC_API_URL}${isActivity ? "/api/dates/saveDateItem" : "/api/items/save"}`,
+                {
+                    method: "POST",
+                    headers: { ...authHeader, "Content-Type": "application/json" },
+                    body: JSON.stringify(objectToSave),
+                }
+            );
+            if (!response.ok) throw new Error(`The server could not save it (error ${response.status}).`);
+            if (!isActivity) {
+                objectToSave.id = await response.json();
+            }
+        } catch (error) {
+            console.warn("Error saving changes to " + (isActivity ? "activity" : "item"), objectToSave, error);
+            const reason = error instanceof Error ? error.message : String(error);
+            window.alert(`${isActivity ? "Activity" : "Item"} was not saved. ${reason} Please try again.`);
+            setIsSaving(false);
+            return; // Keep the modal open so nothing is lost
         }
 
+        // Only reached after the backend confirmed the save
+        setIsSaving(false);
         if (closeModalItem) {
             closeModalItem(objectToSave as Item);
         }
         else if (closeModalActivity) {
             closeModalActivity(objectToSave as Activity);
         }
-        setIsSaving(false);
     }
 
     const handlePdfUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
