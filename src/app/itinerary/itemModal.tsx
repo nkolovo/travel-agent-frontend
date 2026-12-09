@@ -1,3 +1,4 @@
+import { fetchCurrentUser, isManager } from "../lib/roles";
 import React, { useState, useRef, useEffect, act } from "react";
 import type { Activity, Item } from "./types/types";
 import { FaTimes, FaBold, FaItalic, FaLink } from "react-icons/fa";
@@ -14,8 +15,11 @@ interface ItemModalProps {
 
 const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModalActivity, item, activity }) => {
     const [countries, setCountries] = useState<string[]>([]);
-    const [locations, setLocations] = useState<string[]>([]);
-    const [country, setCountry] = useState(item?.country || activity?.country || "Greece"); // Default country if not provided
+    // Every location with its country; the dropdown shows the ones in the chosen country
+    const [allLocations, setAllLocations] = useState<{ name: string; country: string }[]>([]);
+    const [canAddCountry, setCanAddCountry] = useState(false);
+    const [country, setCountry] = useState(item?.country || activity?.country || ""); // New items get the planner's first country once countries load
+    const locations = allLocations.filter((loc) => loc.country === country).map((loc) => loc.name);
     const [location, setLocation] = useState(item?.location || activity?.location || "");
     const [locationInput, setLocationInput] = useState(item?.location || activity?.location || "");
     const [isLocationDropdownOpen, setIsLocationDropdownOpen] = useState(false);
@@ -226,13 +230,18 @@ const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModa
                         throw new Error(`Request error: ${res.status}`);
                     return res.json()
                 })
-                .then((data) => {
+                .then((data: string[]) => {
                     setCountries(data);
+                    // The backend only lists the countries this planner covers: a new item starts in
+                    // one of them (the first, or their only one) instead of a fixed default
+                    if (!item && !activity && data.length > 0) {
+                        setCountry((current) => (data.includes(current) ? current : data[0]));
+                    }
                 })
-                .catch(error => console.error("Error adding dates", error));
+                .catch(error => console.error("Error fetching countries", error));
         }
         const fetchLocations = async () => {
-            await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/items/locations`, {
+            await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/items/locations/by-country`, {
                 method: "GET",
                 headers: {
                     "Content-Type": "application/json",
@@ -245,12 +254,14 @@ const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModa
                     return res.json()
                 })
                 .then(data => {
-                    setLocations(data);
+                    setAllLocations(data);
                 })
                 .catch(error => console.error("Error fetching locations", error));
         }
         fetchCountries();
         fetchLocations();
+        // Only managers add new countries (and then assign them to planners)
+        fetchCurrentUser().then((me) => setCanAddCountry(isManager(me?.role)));
     }, []);
 
     // Fetch supplier companies when hasSupplier becomes true
@@ -310,9 +321,12 @@ const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModa
                 .then(async res => {
                     if (!res.ok)
                         throw new Error(`Request error: ${res.status}`);
+                    setCountries([...countries, newCountry]);
                 })
-                .catch(error => { console.warn("Error saving new country. ", error) })
-            setCountries([...countries, newCountry]);
+                .catch(error => {
+                    console.warn("Error saving new country. ", error);
+                    window.alert("The country was not added. Only managers can add countries.");
+                })
         }
         else if (newCountryInput && countries.includes(newCountryInput.trim().charAt(0).toUpperCase() + newCountryInput.trim().slice(1).toLowerCase())) {
             window.alert("Country already exists.");
@@ -323,12 +337,12 @@ const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModa
     }
 
     const addLocation = async () => {
-        const newLocationInput = prompt("Enter new location:");
+        const newLocationInput = prompt(`Enter new location in ${country}:`);
         if (newLocationInput === null) return;
-        const newCountryInput = prompt("Enter already existing country for location:");
-        if (newCountryInput === null) return;
+        // New locations go in the country chosen above
+        const newCountryInput = country;
         const newLocation = newLocationInput ? newLocationInput.trim().charAt(0).toUpperCase() + newLocationInput.trim().slice(1).toLowerCase() : "";
-        const newCountry = newCountryInput ? newCountryInput.trim().charAt(0).toUpperCase() + newCountryInput.trim().slice(1).toLowerCase() : "";
+        const newCountry = newCountryInput;
         if (newLocation && !locations.includes(newLocation) && newCountry && countries.includes(newCountry)) {
             await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/items/add/location/${newCountry}/${newLocation}`, {
                 method: "POST",
@@ -340,9 +354,14 @@ const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModa
                 .then(async res => {
                     if (!res.ok)
                         throw new Error(`Request error: ${res.status}`);
+                    setAllLocations([...allLocations, { name: newLocation, country: newCountry }]);
+                    setLocation(newLocation);
+                    setLocationInput(newLocation);
                 })
-                .catch(error => { console.warn("Error saving new location. ", error) })
-            setLocations([...locations, newLocation]);
+                .catch(error => {
+                    console.warn("Error saving new location. ", error);
+                    window.alert("The location was not added. You can only add locations in your countries.");
+                })
         }
         else if (newLocationInput && locations.includes(newLocationInput.trim().charAt(0).toUpperCase() + newLocationInput.trim().slice(1).toLowerCase())) {
             window.alert("Location already exists.");
@@ -702,7 +721,7 @@ const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModa
                     <div className="modal-row">
                         <span className="modal-row-label">Country</span>
                         <div className="modal-row-content">
-                            {countries.map((cntry) => (
+                            {(country && !countries.includes(country) && (item || activity) ? [country, ...countries] : countries).map((cntry) => (
                                 <button
                                     key={cntry}
                                     className={`enum-button ${country === cntry ? "active" : ""}`}
@@ -711,13 +730,15 @@ const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModa
                                     {cntry}
                                 </button>
                             ))}
-                            <button
-                                key="Add"
-                                className="bg-blue-500 text-white px-3 py-1 rounded-md hover:bg-blue-600"
-                                onClick={() => addCountry()}
-                            >
-                                Add Country
-                            </button>
+                            {canAddCountry && (
+                                <button
+                                    key="Add"
+                                    className="bg-blue-500 text-white px-3 py-1 rounded-md hover:bg-blue-600"
+                                    onClick={() => addCountry()}
+                                >
+                                    Add Country
+                                </button>
+                            )}
                         </div>
                     </div>
 
