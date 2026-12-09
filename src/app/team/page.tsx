@@ -114,7 +114,8 @@ export default function TeamPage() {
       const res = await fetch(`${API}/api/auth/register`, {
         method: "POST",
         headers: authHeaders(),
-        body: JSON.stringify(form),
+        // Only planners are assigned countries; managers and developers cover all of them
+        body: JSON.stringify({ ...form, countries: form.role === "PLANNER" ? form.countries : [] }),
       });
       if (!res.ok) throw new Error(await errorText(res));
       const created = await res.json();
@@ -210,10 +211,14 @@ export default function TeamPage() {
             {roleChoices.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
           </select>
         </div>
-        <div className="mt-3 flex items-center gap-2">
-          <span className="text-sm text-gray-700">Countries they cover:</span>
-          <CountryPicker all={allCountries} selected={form.countries} onChange={(countries) => setForm({ ...form, countries })} />
-        </div>
+        {form.role === "PLANNER" ? (
+          <div className="mt-3 flex items-center gap-2">
+            <span className="text-sm text-gray-700">Countries they cover:</span>
+            <CountryPicker all={allCountries} selected={form.countries} onChange={(countries) => setForm({ ...form, countries })} />
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-gray-600">Managers and Developers work in every country.</p>
+        )}
         <button type="submit" disabled={saving} className="mt-3 bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 disabled:bg-gray-400">
           {saving ? "Adding…" : "Add account"}
         </button>
@@ -272,12 +277,16 @@ export default function TeamPage() {
                   )}
                 </td>
                 <td className="p-2 border text-sm">
-                  <CountryPicker
-                    all={allCountries}
-                    selected={user.countries ?? []}
-                    disabled={!(canChange || isSelf)}
-                    onChange={(countries) => patchUser(user, "countries", { countries }, `Countries updated for ${user.fullName || user.username}`)}
-                  />
+                  {role === "PLANNER" ? (
+                    <CountryPicker
+                      all={allCountries}
+                      selected={user.countries ?? []}
+                      disabled={!canChange}
+                      onChange={(countries) => patchUser(user, "countries", { countries }, `Countries updated for ${user.fullName || user.username}`)}
+                    />
+                  ) : (
+                    <span className="text-gray-500">All countries</span>
+                  )}
                 </td>
                 <td className="p-2 border text-sm text-center">{user.active ? "Active" : "Deactivated"}</td>
                 <td className="p-2 border text-sm text-center whitespace-nowrap">
@@ -302,7 +311,7 @@ export default function TeamPage() {
         </tbody>
       </table>
       <p className="mt-3 text-xs text-gray-500">
-        Planners see the items, suppliers and templates in the countries they cover, and can only change the ones they added.
+        Planners only see the countries they cover (none until you assign some), with those countries&apos; items, suppliers, templates and locations, and can only change the ones they added.
         Deactivated accounts can&apos;t sign in and keep their itineraries. An account that still has itineraries can&apos;t be deleted; reassign them from the dashboard first.
       </p>
 
