@@ -17,7 +17,7 @@ import {
 const API = process.env.NEXT_PUBLIC_API_URL;
 
 const EMPTY_FORM = {
-  username: "", fullName: "", email: "", phoneNumber: "", password: "",
+  username: "", fullName: "", email: "", phoneNumber: "",
   role: "PLANNER" as RoleName, countries: [] as string[],
 };
 
@@ -66,6 +66,9 @@ export default function TeamPage() {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
   const [allCountries, setAllCountries] = useState<string[]>([]);
+  // Sign-in details to share, shown once after creating an account or resetting a password
+  const [credentials, setCredentials] = useState<{ username: string; temporaryPassword: string; isNew: boolean } | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!localStorage.getItem("token")) {
@@ -102,8 +105,8 @@ export default function TeamPage() {
 
   const addAccount = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.username.trim() || !form.password.trim()) {
-      window.alert("Please enter a username and a password.");
+    if (!form.username.trim()) {
+      window.alert("Please enter a username.");
       return;
     }
     setSaving(true);
@@ -114,6 +117,9 @@ export default function TeamPage() {
         body: JSON.stringify(form),
       });
       if (!res.ok) throw new Error(await errorText(res));
+      const created = await res.json();
+      setCopied(false);
+      setCredentials({ username: created.username, temporaryPassword: created.temporaryPassword, isNew: true });
       flash(`Added ${form.fullName || form.username}`);
       setForm(EMPTY_FORM);
       loadUsers();
@@ -140,18 +146,32 @@ export default function TeamPage() {
   };
 
   const resetPassword = async (user: CurrentUser) => {
-    const password = window.prompt(`New password for ${user.fullName || user.username}:`);
-    if (!password || !password.trim()) return;
+    if (!window.confirm(`Reset the password for ${user.fullName || user.username}? They'll be signed out and get a temporary password to replace at their next sign-in.`)) return;
     const res = await fetch(`${API}/api/auth/update`, {
       method: "POST",
       headers: authHeaders(),
-      body: JSON.stringify({ username: user.username, password }),
+      body: JSON.stringify({ username: user.username }),
     });
     if (!res.ok) {
-      window.alert(`The password was not changed: ${await errorText(res)}`);
+      window.alert(`The password was not reset: ${await errorText(res)}`);
       return;
     }
-    flash(`Password changed for ${user.fullName || user.username}`);
+    const reset = await res.json();
+    setCopied(false);
+    setCredentials({ username: reset.username, temporaryPassword: reset.temporaryPassword, isNew: false });
+  };
+
+  const credentialsText = credentials
+    ? `Travel Personally planner app\nSign in at: ${window.location.origin}/login\nUsername: ${credentials.username}\nTemporary password: ${credentials.temporaryPassword}\nYou'll be asked to choose your own password when you first sign in.`
+    : "";
+
+  const copyCredentials = async () => {
+    try {
+      await navigator.clipboard.writeText(credentialsText);
+      setCopied(true);
+    } catch {
+      window.alert("Couldn't copy automatically. Please select the details and copy them.");
+    }
   };
 
   const deleteAccount = async (user: CurrentUser) => {
@@ -181,12 +201,11 @@ export default function TeamPage() {
 
       <form onSubmit={addAccount} className="mb-8 p-4 bg-gray-100 rounded-lg shadow-md">
         <h2 className="text-lg font-semibold text-gray-800 mb-3">Add an account</h2>
-        <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
           <input className="p-2 border rounded" placeholder="Username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
           <input className="p-2 border rounded" placeholder="Full name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
           <input className="p-2 border rounded" placeholder="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           <input className="p-2 border rounded" placeholder="Phone" value={form.phoneNumber} onChange={(e) => setForm({ ...form, phoneNumber: e.target.value })} />
-          <input className="p-2 border rounded" placeholder="Password" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
           <select className="p-2 border rounded bg-white" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as RoleName })}>
             {roleChoices.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
           </select>
@@ -199,6 +218,24 @@ export default function TeamPage() {
           {saving ? "Adding…" : "Add account"}
         </button>
       </form>
+
+      {credentials && (
+        <div className="mb-8 p-4 border border-emerald-300 bg-emerald-50 rounded-lg shadow-md">
+          <h2 className="text-lg font-semibold text-gray-800 mb-1">
+            {credentials.isNew ? "Account created" : "Password reset"}: share these sign-in details
+          </h2>
+          <p className="text-sm text-gray-600 mb-3">
+            The temporary password is only shown now. They&apos;ll choose their own the first time they sign in.
+          </p>
+          <pre className="bg-white border rounded p-3 text-sm whitespace-pre-wrap select-all">{credentialsText}</pre>
+          <div className="mt-3 flex gap-3">
+            <button className="bg-emerald-600 text-white px-4 py-2 rounded hover:bg-emerald-700" onClick={copyCredentials}>
+              {copied ? "Copied ✓" : "Copy details"}
+            </button>
+            <button className="px-4 py-2 rounded border border-gray-300 hover:bg-gray-100" onClick={() => setCredentials(null)}>Done</button>
+          </div>
+        </div>
+      )}
 
       <table className="w-full border-collapse border border-gray-300 shadow-md">
         <thead className="bg-gray-200">
