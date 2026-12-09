@@ -6,6 +6,7 @@ import { jwtDecode } from "jwt-decode";
 import { Itinerary } from "../itinerary/types/types";
 import ItemModal from "../itinerary/itemModal";
 import SupplierModal from "./supplierModal";
+import { CurrentUser, authHeaders, fetchCurrentUser, isManager, normalizeRole } from "../lib/roles";
 
 interface DecodedToken {
   sub: string;
@@ -64,6 +65,9 @@ export default function Dashboard() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [userRole, setUserRole] = useState<string>("");
   const [username, setUsername] = useState<string>("");
+  // Accounts an itinerary can be reassigned to (only loaded for managers)
+  const [planners, setPlanners] = useState<CurrentUser[]>([]);
+  const canManage = isManager(userRole);
   const [filters, setFilters] = useState({
     reservationNumber: "",
     leadName: ""
@@ -95,7 +99,7 @@ export default function Dashboard() {
       try {
         const decoded: DecodedToken = jwtDecode(token);
         setNewItinerary((prev) => ({ ...prev, agent: decoded.sub })); // Autofill agent
-        setUserRole(decoded.role || ""); // Set user role
+        setUserRole(normalizeRole(decoded.role)); // Role from the token, until /me answers
         setUsername(decoded.sub || ""); // Set username
 
       } catch (error) {
@@ -104,6 +108,13 @@ export default function Dashboard() {
     }
     if (token) {
       fetchItineraries();
+
+      // The role in the token can be out of date (it's set at sign-in), so ask for the current one
+      fetchCurrentUser().then((me) => {
+        if (!me) return;
+        setUserRole(normalizeRole(me.role));
+        if (isManager(me.role)) fetchPlanners();
+      });
 
       fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/itineraries/latest-reservation`, {
         method: "GET",
@@ -140,6 +151,36 @@ export default function Dashboard() {
         setItineraries(data);
       })
       .catch((err) => console.error("Error fetching itineraries:", err));
+  };
+
+  const fetchPlanners = async () => {
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/users`, { headers: authHeaders() });
+      if (!res.ok) throw new Error(`Request error: ${res.status}`);
+      const users: CurrentUser[] = await res.json();
+      setPlanners(users.filter((u) => u.active));
+    } catch (error) {
+      console.error("Error fetching planners:", error);
+    }
+  };
+
+  const handleReassign = async (itinerary: Itinerary, newAgent: string) => {
+    if (!itinerary.id || newAgent === itinerary.agent) return;
+    const previous = itinerary.agent;
+    setItineraries((prev) => prev.map((it) => (it.id === itinerary.id ? { ...it, agent: newAgent } : it)));
+    try {
+      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/itineraries/${itinerary.id}/planner`, {
+        method: "PATCH",
+        headers: authHeaders(),
+        body: JSON.stringify({ username: newAgent }),
+      });
+      if (!res.ok) throw new Error(`Request error: ${res.status}`);
+      flashToast(`Itinerary ${itinerary.reservationNumber} reassigned to ${newAgent}`);
+    } catch (error) {
+      console.error("Error reassigning itinerary:", error);
+      setItineraries((prev) => prev.map((it) => (it.id === itinerary.id ? { ...it, agent: previous } : it)));
+      window.alert("Couldn't reassign that itinerary. Please try again.");
+    }
   };
 
   const flashToast = (message: string) => {
@@ -397,6 +438,11 @@ export default function Dashboard() {
     if (savedSupplier) flashToast("Supplier saved successfully");
   };
 
+  // Planners also see everyone's Templates (to copy them), but their numbers only count their own trips
+  const summaryItineraries = canManage
+    ? itineraries
+    : itineraries.filter((it) => it.agent?.toLowerCase() === username.toLowerCase());
+
   return (
     // The page is a full-viewport scroll area so the itinerary table can take
     // whatever height is left under the controls (see the table wrapper below).
@@ -407,10 +453,13 @@ export default function Dashboard() {
           <div className="flex justify-left gap-3 mb-8">
             <button className="bg-blue-500 text-white px-4 py-2 rounded shadow hover:bg-blue-600" onClick={() => openItemModal()}>Add Item</button>
             <button className="bg-emerald-500 text-white px-4 py-2 rounded shadow hover:bg-emerald-600" onClick={() => openSupplierModal()}>Add/Edit Supplier</button>
+            {canManage && (
+              <button className="bg-gray-700 text-white px-4 py-2 rounded shadow hover:bg-gray-800" onClick={() => router.push("/team")}>Team</button>
+            )}
             {/* Render the modal */}
             {isItemModalOpen && <ItemModal isOpen={isItemModalOpen} closeModalItem={closeItemModal} />}
             {/* Render the modal */}
-            {isSupplierModalOpen && <SupplierModal isOpen={isSupplierModalOpen} closeModalSupplier={closeSupplierModal} />}
+            {isSupplierModalOpen && <SupplierModal isOpen={isSupplierModalOpen} closeModalSupplier={closeSupplierModal} canEditExisting={canManage} />}
           </div>
           <div className="flex flex-wrap sm:space-y-4 md:space-y-4 justify-between items-center mb-6 p-4 bg-gray-100 rounded-lg shadow-md overflow-x-auto">
             <div className="flex space-x-4">
@@ -442,13 +491,13 @@ export default function Dashboard() {
 
           {/* Profit Summary Section */}
           <div className="mt-6 mb-6 p-4 border bg-gradient-to-r from-emerald-50 to-green-50 border-emerald-200 rounded-lg shadow-md">
-            <h2 className="text-lg font-semibold text-gray-800 mb-3">💰 Profit Summary</h2>
+            <h2 className="text-lg font-semibold text-gray-800 mb-3">💰 Profit Summary{!canManage && <span className="text-sm font-normal text-gray-600"> (your itineraries)</span>}</h2>
             <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
               {/* Total Trip Price */}
               <div className="bg-white p-3 rounded-lg shadow">
                 <p className="text-xs text-gray-600 mb-1">Total Trip Price</p>
                 <p className="text-xl font-bold text-gray-700">
-                  €{itineraries.reduce((sum, it) => sum + (it.tripPrice || 0), 0).toLocaleString()}
+                  €{summaryItineraries.reduce((sum, it) => sum + (it.tripPrice || 0), 0).toLocaleString()}
                 </p>
               </div>
 
@@ -456,7 +505,7 @@ export default function Dashboard() {
               <div className="bg-white p-3 rounded-lg shadow">
                 <p className="text-xs text-gray-600 mb-1">Total Net Cost</p>
                 <p className="text-xl font-bold text-orange-600">
-                  €{itineraries.reduce((sum, it) => sum + (it.netPrice || 0), 0).toLocaleString()}
+                  €{summaryItineraries.reduce((sum, it) => sum + (it.netPrice || 0), 0).toLocaleString()}
                 </p>
               </div>
 
@@ -464,7 +513,7 @@ export default function Dashboard() {
               <div className="bg-white p-3 rounded-lg shadow">
                 <p className="text-xs text-gray-600 mb-1">Total Profit</p>
                 <p className="text-xl font-bold text-green-600">
-                  €{itineraries.reduce((sum, it) => sum + ((it.tripPrice || 0) - (it.netPrice || 0)), 0).toLocaleString()}
+                  €{summaryItineraries.reduce((sum, it) => sum + ((it.tripPrice || 0) - (it.netPrice || 0)), 0).toLocaleString()}
                 </p>
               </div>
 
@@ -472,8 +521,8 @@ export default function Dashboard() {
               <div className="bg-white p-3 rounded-lg shadow">
                 <p className="text-xs text-gray-600 mb-1">Average Profit</p>
                 <p className="text-xl font-bold text-blue-600">
-                  €{itineraries.length > 0
-                    ? (itineraries.reduce((sum, it) => sum + ((it.tripPrice || 0) - (it.netPrice || 0)), 0) / itineraries.length).toLocaleString(undefined, { maximumFractionDigits: 0 })
+                  €{summaryItineraries.length > 0
+                    ? (summaryItineraries.reduce((sum, it) => sum + ((it.tripPrice || 0) - (it.netPrice || 0)), 0) / summaryItineraries.length).toLocaleString(undefined, { maximumFractionDigits: 0 })
                     : '0'}
                 </p>
               </div>
@@ -482,12 +531,12 @@ export default function Dashboard() {
               <div className="bg-white p-3 rounded-lg shadow">
                 <p className="text-xs text-gray-600 mb-1">Average Profit %</p>
                 <p className="text-xl font-bold text-purple-600">
-                  {itineraries.length > 0
-                    ? parseFloat((itineraries.reduce((sum, it) => {
+                  {summaryItineraries.length > 0
+                    ? parseFloat((summaryItineraries.reduce((sum, it) => {
                       const profit = (it.tripPrice || 0) - (it.netPrice || 0);
                       const percentage = it.tripPrice ? (profit / it.tripPrice) * 100 : 0;
                       return sum + percentage;
-                    }, 0) / itineraries.length).toFixed(1))
+                    }, 0) / summaryItineraries.length).toFixed(1))
                     : '0'}%
                 </p>
               </div>
@@ -519,15 +568,40 @@ export default function Dashboard() {
               </tr>
             </thead>
             <tbody>
-              {itineraries.map((itinerary) => (
+              {itineraries.map((itinerary) => {
+                // Planners see other planners' Templates (in countries they cover) only to copy them
+                const isOwn = canManage || itinerary.agent?.toLowerCase() === username.toLowerCase();
+                return (
                 <tr
                   key={itinerary.id}
-                  onClick={() => handleEditItinerary(itinerary)}
-                  className="hover:bg-gray-100"
+                  onClick={() => isOwn && handleEditItinerary(itinerary)}
+                  title={isOwn ? undefined : "A shared template from another planner. Use Copy to start your own."}
+                  className={isOwn ? "hover:bg-gray-100 cursor-pointer" : "bg-purple-50/40"}
                 >
                   {Object.keys(columnMapping).map((col) => {
                     const property = columnMapping[col as keyof typeof columnMapping]; // Get the Itinerary property
                     let value: any;
+
+                    // Managers can hand an itinerary to another planner from here
+                    if (property === "agent" && canManage && planners.length > 0) {
+                      const options = planners.some((p) => p.username === itinerary.agent)
+                        ? planners
+                        : [{ username: itinerary.agent } as CurrentUser, ...planners];
+                      return (
+                        <td key={col} className="p-2 border text-sm" onClick={(e) => e.stopPropagation()}>
+                          <select
+                            value={itinerary.agent}
+                            onChange={(e) => handleReassign(itinerary, e.target.value)}
+                            aria-label="Planner"
+                            className="px-2 py-1 rounded border border-gray-300 bg-white text-sm cursor-pointer"
+                          >
+                            {options.map((p) => (
+                              <option key={p.username} value={p.username}>{p.fullName || p.username}</option>
+                            ))}
+                          </select>
+                        </td>
+                      );
+                    }
 
                     // Handle calculated Profit column
                     if (property === "profit") {
@@ -564,6 +638,9 @@ export default function Dashboard() {
                       value = value ? `€${value.toLocaleString()}` : "N/A";
                     } else if (property === "docsSent") {
                       const sent = Boolean(value);
+                      if (!isOwn) {
+                        return <td key={col} className="p-2 border text-sm text-center">{sent ? "✓" : "✗"}</td>;
+                      }
                       return (
                         <td key={col} className="p-2 border text-sm text-center" onClick={(e) => e.stopPropagation()}>
                           <button
@@ -579,6 +656,13 @@ export default function Dashboard() {
                       );
                     } else if (property === "status") {
                       const status = normalizeStatus(value as string);
+                      if (!isOwn) {
+                        return (
+                          <td key={col} className="p-2 border text-sm text-center">
+                            <span className={`px-2 py-1 rounded-full border text-xs font-semibold ${STATUS_STYLES[status] ?? ""}`}>{status}</span>
+                          </td>
+                        );
+                      }
                       // Keep any older status value visible even if it isn't in the current list
                       const options = STATUS_OPTIONS.includes(status) ? STATUS_OPTIONS : [status, ...STATUS_OPTIONS];
                       return (
@@ -610,7 +694,7 @@ export default function Dashboard() {
                     >
                       {copyingId === itinerary.id ? "Copying…" : "Copy"}
                     </button>
-                    {(userRole === "ADMIN" || username === "cleontopoulos") && (
+                    {isOwn && (
                       <button
                         onClick={(e) => handleDeleteItinerary(itinerary, e)}
                         className="ml-3 text-red-600 hover:text-red-800 transition duration-150 text-lg font-bold"
@@ -621,7 +705,8 @@ export default function Dashboard() {
                     )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
 
           </table>

@@ -2,19 +2,26 @@ import React, { useState, useRef, useEffect } from "react";
 import type { Supplier } from "./../itinerary/types/types";
 import { FaTimes } from "react-icons/fa";
 import "./../styles/itemModal.css";
+import { authHeaders, fetchCurrentUser } from "../lib/roles";
 
 interface ItemModalProps {
     isOpen: boolean; // Prop to control modal visibility
     closeModalSupplier?: (supplier?: Supplier) => void; // Function to close the modal
+    canEditExisting?: boolean; // Managers can change any supplier; planners only the ones they added
 }
 
-const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier }) => {
+const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier, canEditExisting = false }) => {
     const [supplierInput, setSupplierInput] = useState("");
     const [isSupplierDropdownOpen, setIsSupplierDropdownOpen] = useState(false);
     const [isSelectingSupplierFromDropdown, setIsSelectingSupplierFromDropdown] = useState(false);
     const [supplierCompanies, setSupplierCompanies] = useState<string[]>([]);
     const [supplierCompany, setSupplierCompany] = useState<string | null>(null);
     const [isManualSupplierEntry, setIsManualSupplierEntry] = useState(false);
+    // Whether the supplier picked from the list may be changed by the signed-in user
+    const [selectedEditable, setSelectedEditable] = useState(true);
+    const [selectedCreatedBy, setSelectedCreatedBy] = useState<string | null>(null);
+    const [countryOptions, setCountryOptions] = useState<string[]>([]);
+    const [supplierCountry, setSupplierCountry] = useState("");
     const [isSaving, setIsSaving] = useState(false);
     const supplierCompanyRef = useRef<HTMLDivElement>(null);
     const supplierNameRef = useRef<HTMLDivElement>(null);
@@ -27,12 +34,39 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
     // Fetch supplier companies when hasSupplier becomes true
     useEffect(() => {
         fetchSupplierCompanies();
+        loadCountries();
     }, []);
+
+    // Planners pick from the countries they cover; managers (or planners with none set) from all
+    const loadCountries = async () => {
+        const me = await fetchCurrentUser();
+        let countries: string[] = [];
+        try {
+            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/items/countries`, { headers: authHeaders() });
+            if (res.ok) countries = await res.json();
+        } catch (error) {
+            console.error("Error fetching countries", error);
+        }
+        const mine = me?.countries ?? [];
+        const options = !canEditExisting && mine.length > 0 ? mine : countries;
+        setCountryOptions(options);
+        if (options.length === 1) setSupplierCountry(options[0]);
+    };
 
     const addSupplier = async () => {
         if (isSaving) return;
         setIsSaving(true);
         const company = supplierInput.trim();
+        if (company && !isManualSupplierEntry && !selectedEditable) {
+            setIsSaving(false);
+            window.alert(`${company} was added by ${selectedCreatedBy || "someone else"}. Only they or a manager can change it.`);
+            return;
+        }
+        if (company && isManualSupplierEntry && supplierCompanies.some(c => c.toLowerCase() === company.toLowerCase())) {
+            setIsSaving(false);
+            window.alert(`${company} is already a supplier. Pick it from the list under Edit Supplier instead.`);
+            return;
+        }
         if (company) {
             const supplierData = {
                 company,
@@ -40,6 +74,7 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
                 number: supplierNumberRef.current?.innerHTML || "",
                 email: supplierEmailRef.current?.innerHTML || "",
                 url: supplierUrlRef.current?.innerHTML || "",
+                country: supplierCountry || null,
                 deleted: false
             };
 
@@ -52,8 +87,11 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
                     },
                     body: JSON.stringify(supplierData),
                 });
-                if (!res.ok)
-                    throw new Error(`The server could not save it (error ${res.status}).`);
+                if (!res.ok) {
+                    let reason = `error ${res.status}`;
+                    try { reason = (await res.json())?.message || reason; } catch { /* keep the status */ }
+                    throw new Error(`The server could not save it (${reason}).`);
+                }
                 const id = await res.json();
                 setIsSaving(false);
                 // Only report success once the backend confirmed the save
@@ -103,6 +141,9 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
                 return res.json()
             })
             .then(supplier => {
+                setSelectedEditable(supplier.editable !== false);
+                setSelectedCreatedBy(supplier.createdBy ?? null);
+                if (supplier.country) setSupplierCountry(supplier.country);
                 // Update the contentEditable divs
                 if (supplierNameRef.current) {
                     supplierNameRef.current.innerHTML = supplier.name;
@@ -131,6 +172,8 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
         setIsManualSupplierEntry((prev) => {
             const next = !prev;
             if (next) {
+                setSelectedEditable(true);
+                setSelectedCreatedBy(null);
                 setIsSupplierDropdownOpen(false);
                 setIsSelectingSupplierFromDropdown(false);
                 setSupplierCompany(null);
@@ -240,6 +283,28 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
                             >
                                 {isManualSupplierEntry ? "Edit Supplier" : "Add Supplier"}
                             </button>
+                        </div>
+                    </div>
+                    {!isManualSupplierEntry && supplierCompany && !selectedEditable && (
+                        <p className="text-xs text-amber-700 px-2">
+                            Added by {selectedCreatedBy || "someone before sharing rules"}. You can use it on items, but only they or a manager can change it.
+                        </p>
+                    )}
+                    {/* Supplier Country Row */}
+                    <div className="modal-row">
+                        <span className="modal-row-label">Country</span>
+                        <div className="modal-row-content">
+                            <select
+                                value={supplierCountry}
+                                onChange={(e) => setSupplierCountry(e.target.value)}
+                                className="px-3 py-2 border rounded-md border-gray-300 bg-white"
+                            >
+                                <option value="">Choose a country…</option>
+                                {supplierCountry && !countryOptions.includes(supplierCountry) && (
+                                    <option value={supplierCountry}>{supplierCountry}</option>
+                                )}
+                                {countryOptions.map((c) => <option key={c} value={c}>{c}</option>)}
+                            </select>
                         </div>
                     </div>
                     {/* Supplier Name Row */}
