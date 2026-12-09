@@ -6,15 +6,16 @@ import "./../styles/itemModal.css";
 interface ItemModalProps {
     isOpen: boolean; // Prop to control modal visibility
     closeModalSupplier?: (supplier?: Supplier) => void; // Function to close the modal
+    canEditExisting?: boolean; // Managers can change existing suppliers; planners can only add new ones
 }
 
-const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier }) => {
+const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier, canEditExisting = false }) => {
     const [supplierInput, setSupplierInput] = useState("");
     const [isSupplierDropdownOpen, setIsSupplierDropdownOpen] = useState(false);
     const [isSelectingSupplierFromDropdown, setIsSelectingSupplierFromDropdown] = useState(false);
     const [supplierCompanies, setSupplierCompanies] = useState<string[]>([]);
     const [supplierCompany, setSupplierCompany] = useState<string | null>(null);
-    const [isManualSupplierEntry, setIsManualSupplierEntry] = useState(false);
+    const [isManualSupplierEntry, setIsManualSupplierEntry] = useState(!canEditExisting);
     const [isSaving, setIsSaving] = useState(false);
     const supplierCompanyRef = useRef<HTMLDivElement>(null);
     const supplierNameRef = useRef<HTMLDivElement>(null);
@@ -33,6 +34,11 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
         if (isSaving) return;
         setIsSaving(true);
         const company = supplierInput.trim();
+        if (company && !canEditExisting && supplierCompanies.some(c => c.toLowerCase() === company.toLowerCase())) {
+            setIsSaving(false);
+            window.alert(`${company} is already a supplier. Only a manager can change an existing supplier.`);
+            return;
+        }
         if (company) {
             const supplierData = {
                 company,
@@ -234,12 +240,14 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier })
                                     </>
                                 )}
                             </div>
-                            <button
-                                className="bg-blue-500 text-white px-3 py-1 rounded-md hover:bg-blue-600"
-                                onClick={toggleSupplierInputMode}
-                            >
-                                {isManualSupplierEntry ? "Edit Supplier" : "Add Supplier"}
-                            </button>
+                            {canEditExisting && (
+                                <button
+                                    className="bg-blue-500 text-white px-3 py-1 rounded-md hover:bg-blue-600"
+                                    onClick={toggleSupplierInputMode}
+                                >
+                                    {isManualSupplierEntry ? "Edit Supplier" : "Add Supplier"}
+                                </button>
+                            )}
                         </div>
                     </div>
                     {/* Supplier Name Row */}

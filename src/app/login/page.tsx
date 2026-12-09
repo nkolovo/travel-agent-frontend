@@ -19,13 +19,20 @@ export default function LoginPage() {
         body: JSON.stringify({ username, password }),
       });
 
+      if (response.status === 403) {
+        setError("This account has been deactivated. Please contact your manager.");
+        return;
+      }
       if (!response.ok) throw new Error("Login failed");
 
       const data = await response.json();
       localStorage.setItem("token", data.token);
-      localStorage.setItem("agentName", data.fullName);
-      localStorage.setItem("agentEmail", data.email);
-      localStorage.setItem("agentPhone", data.phoneNumber);
+      // New accounts may not have contact details yet; don't store "undefined"
+      const remember = (key: string, value?: string | null) =>
+        value ? localStorage.setItem(key, value) : localStorage.removeItem(key);
+      remember("agentName", data.fullName);
+      remember("agentEmail", data.email);
+      remember("agentPhone", data.phoneNumber);
 
       router.push("/");
     } catch {

@@ -1,0 +1,231 @@
+"use client"
+
+import { FormEvent, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  CurrentUser,
+  ROLE_LABELS,
+  RoleName,
+  assignableRoles,
+  authHeaders,
+  canManageAccount,
+  fetchCurrentUser,
+  isManager,
+  normalizeRole,
+} from "../lib/roles";
+
+const API = process.env.NEXT_PUBLIC_API_URL;
+
+const EMPTY_FORM = { username: "", fullName: "", email: "", phoneNumber: "", password: "", role: "PLANNER" as RoleName };
+
+// Reads the reason the backend gave, so the alert says why (e.g. "That username is taken")
+const errorText = async (res: Response) => {
+  try {
+    const body = await res.json();
+    return body?.message || body?.error || `error ${res.status}`;
+  } catch {
+    return `error ${res.status}`;
+  }
+};
+
+export default function TeamPage() {
+  const router = useRouter();
+  const [me, setMe] = useState<CurrentUser | null>(null);
+  const [users, setUsers] = useState<CurrentUser[]>([]);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState("");
+
+  useEffect(() => {
+    if (!localStorage.getItem("token")) {
+      router.push("/login");
+      return;
+    }
+    fetchCurrentUser().then((user) => {
+      if (!user || !isManager(user.role)) {
+        router.push("/dashboard");
+        return;
+      }
+      setMe(user);
+      loadUsers();
+    });
+  }, [router]);
+
+  const flash = (message: string) => {
+    setToast(message);
+    setTimeout(() => setToast(""), 3000);
+  };
+
+  const loadUsers = async () => {
+    const res = await fetch(`${API}/api/users`, { headers: authHeaders() });
+    if (res.ok) setUsers(await res.json());
+  };
+
+  const myRole = me?.role;
+  const roleChoices = assignableRoles(myRole);
+  const isDeveloper = normalizeRole(myRole) === "DEVELOPER";
+
+  const addAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form.username.trim() || !form.password.trim()) {
+      window.alert("Please enter a username and a password.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await fetch(`${API}/api/auth/register`, {
+        method: "POST",
+        headers: authHeaders(),
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) throw new Error(await errorText(res));
+      flash(`Added ${form.fullName || form.username}`);
+      setForm(EMPTY_FORM);
+      loadUsers();
+    } catch (error) {
+      window.alert(`The account was not added: ${error instanceof Error ? error.message : error}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const patchUser = async (user: CurrentUser, path: string, body: object, success: string) => {
+    const res = await fetch(`${API}/api/users/${encodeURIComponent(user.username)}/${path}`, {
+      method: "PATCH",
+      headers: authHeaders(),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) {
+      window.alert(`That change was not saved: ${await errorText(res)}`);
+      return;
+    }
+    const updated: CurrentUser = await res.json();
+    setUsers((prev) => prev.map((u) => (u.username === updated.username ? updated : u)));
+    flash(success);
+  };
+
+  const resetPassword = async (user: CurrentUser) => {
+    const password = window.prompt(`New password for ${user.fullName || user.username}:`);
+    if (!password || !password.trim()) return;
+    const res = await fetch(`${API}/api/auth/update`, {
+      method: "POST",
+      headers: authHeaders(),
+      body: JSON.stringify({ username: user.username, password }),
+    });
+    if (!res.ok) {
+      window.alert(`The password was not changed: ${await errorText(res)}`);
+      return;
+    }
+    flash(`Password changed for ${user.fullName || user.username}`);
+  };
+
+  const deleteAccount = async (user: CurrentUser) => {
+    if (!window.confirm(`Permanently delete ${user.fullName || user.username}? This can't be undone.`)) return;
+    const res = await fetch(`${API}/api/auth/delete`, {
+      method: "POST",
+      headers: { ...authHeaders(), "Content-Type": "text/plain" },
+      body: user.username,
+    });
+    if (!res.ok) {
+      window.alert(`The account was not deleted: ${await errorText(res)}`);
+      return;
+    }
+    setUsers((prev) => prev.filter((u) => u.username !== user.username));
+    flash(`Deleted ${user.fullName || user.username}`);
+  };
+
+  if (!me) return <p className="p-8">Loading…</p>;
+
+  return (
+    <div className="container mx-auto p-8">
+      <div className="flex items-center justify-between mb-6">
+        <button className="text-blue-600 hover:text-blue-800" onClick={() => router.push("/dashboard")}>← Dashboard</button>
+        <h1 className="text-3xl sm:text-4xl font-semibold text-gray-900 tracking-tight">Team</h1>
+        <span className="text-sm text-gray-500">Signed in as {ROLE_LABELS[normalizeRole(myRole) as RoleName] ?? myRole}</span>
+      </div>
+
+      <form onSubmit={addAccount} className="mb-8 p-4 bg-gray-100 rounded-lg shadow-md">
+        <h2 className="text-lg font-semibold text-gray-800 mb-3">Add an account</h2>
+        <div className="grid grid-cols-1 md:grid-cols-6 gap-3">
+          <input className="p-2 border rounded" placeholder="Username" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} />
+          <input className="p-2 border rounded" placeholder="Full name" value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
+          <input className="p-2 border rounded" placeholder="Email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+          <input className="p-2 border rounded" placeholder="Phone" value={form.phoneNumber} onChange={(e) => setForm({ ...form, phoneNumber: e.target.value })} />
+          <input className="p-2 border rounded" placeholder="Password" type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+          <select className="p-2 border rounded bg-white" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value as RoleName })}>
+            {roleChoices.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
+          </select>
+        </div>
+        <button type="submit" disabled={saving} className="mt-3 bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 disabled:bg-gray-400">
+          {saving ? "Adding…" : "Add account"}
+        </button>
+      </form>
+
+      <table className="w-full border-collapse border border-gray-300 shadow-md">
+        <thead className="bg-gray-200">
+          <tr>
+            {["Name", "Username", "Email", "Phone", "Role", "Status", "Actions"].map((h) => (
+              <th key={h} className="p-2 border text-sm">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {users.map((user) => {
+            const isSelf = user.username === me.username;
+            const canChange = !isSelf && canManageAccount(myRole, user.role);
+            const role = normalizeRole(user.role);
+            return (
+              <tr key={user.username} className={user.active ? "" : "bg-gray-50 text-gray-500"}>
+                <td className="p-2 border text-sm">{user.fullName || "—"}{isSelf && <span className="text-gray-500"> (you)</span>}</td>
+                <td className="p-2 border text-sm">{user.username}</td>
+                <td className="p-2 border text-sm">{user.email || "—"}</td>
+                <td className="p-2 border text-sm">{user.phoneNumber || "—"}</td>
+                <td className="p-2 border text-sm text-center">
+                  {canChange ? (
+                    <select
+                      value={role}
+                      onChange={(e) => patchUser(user, "role", { role: e.target.value }, `${user.username} is now a ${ROLE_LABELS[e.target.value as RoleName]}`)}
+                      className="px-2 py-1 rounded border border-gray-300 bg-white text-sm"
+                    >
+                      {(roleChoices.includes(role as RoleName) ? roleChoices : [role as RoleName, ...roleChoices]).map((r) => (
+                        <option key={r} value={r}>{ROLE_LABELS[r] ?? r}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    ROLE_LABELS[role as RoleName] ?? user.role
+                  )}
+                </td>
+                <td className="p-2 border text-sm text-center">{user.active ? "Active" : "Deactivated"}</td>
+                <td className="p-2 border text-sm text-center whitespace-nowrap">
+                  {canChange && (
+                    <>
+                      <button className="text-blue-600 hover:text-blue-800 font-semibold" onClick={() => resetPassword(user)}>Reset password</button>
+                      <button
+                        className={`ml-3 font-semibold ${user.active ? "text-orange-600 hover:text-orange-800" : "text-green-600 hover:text-green-800"}`}
+                        onClick={() => patchUser(user, "active", { active: !user.active }, `${user.username} ${user.active ? "deactivated" : "reactivated"}`)}
+                      >
+                        {user.active ? "Deactivate" : "Reactivate"}
+                      </button>
+                      {isDeveloper && (
+                        <button className="ml-3 text-red-600 hover:text-red-800 font-semibold" onClick={() => deleteAccount(user)}>Delete</button>
+                      )}
+                    </>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="mt-3 text-xs text-gray-500">
+        Deactivated accounts can&apos;t sign in and keep their itineraries. An account that still has itineraries can&apos;t be deleted; reassign them from the dashboard first.
+      </p>
+
+      {toast && (
+        <div className="toast-notification">
+          <span>✓ {toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}

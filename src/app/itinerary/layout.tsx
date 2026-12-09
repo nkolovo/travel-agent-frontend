@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchCurrentUser } from "../lib/roles";
 import { ReactNode, useState } from "react";
 import { useRouter, useParams, useSearchParams } from "next/navigation"; // Import useSearchParams
 import { HiArrowNarrowLeft } from "react-icons/hi";
@@ -266,35 +267,16 @@ export default function ItineraryLayout({ children }: { children: ReactNode }) {
 
             const leadName = leadNameParam;
 
-            console.log(localStorage.getItem('agentName'));
-            // Fetch agent details if not in localStorage
-            if (localStorage.getItem('agentName') == null) {
-                const agentUsername = searchParams.get('agent');
-                if (agentUsername) {
-                    try {
-                        const userResponse = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/users/username/${agentUsername}`, {
-                            headers: {
-                                "Authorization": `Bearer ${localStorage.getItem("token")}`
-                            }
-                        });
+            // The email is signed by whoever is sending it: the signed-in planner. /api/users/me works
+            // for every role (the old per-username lookup was manager-only and failed for planners).
+            const me = await fetchCurrentUser();
+            if (me?.fullName) localStorage.setItem('agentName', me.fullName);
+            if (me?.email) localStorage.setItem('agentEmail', me.email);
+            if (me?.phoneNumber) localStorage.setItem('agentPhone', me.phoneNumber);
 
-                        if (userResponse.ok) {
-                            const userData = await userResponse.json();
-                            console.log(userData);
-                            if (userData.fullName) localStorage.setItem('agentName', userData.fullName);
-                            if (userData.email) localStorage.setItem('agentEmail', userData.email);
-                            if (userData.phone) localStorage.setItem('agentPhone', userData.phone);
-                        }
-                    } catch (error) {
-                        console.error('Error fetching user details:', error);
-                    }
-                }
-            }
-
-            // Get agent info from localStorage or use defaults
-            const agentName = localStorage.getItem('agentName') || searchParams.get('agent') || 'Your Personalized Trip Planner';
-            const agentEmail = localStorage.getItem('agentEmail') || 'agent@travelagency.com';
-            const agentPhone = localStorage.getItem('agentPhone') || '(555) 123-4567';
+            const agentName = me?.fullName || localStorage.getItem('agentName') || searchParams.get('agent') || 'Your Personalized Trip Planner';
+            const agentEmail = me?.email || localStorage.getItem('agentEmail') || '';
+            const agentPhone = me?.phoneNumber || localStorage.getItem('agentPhone') || '';
             const companyName = 'Travel Personally';
 
             // Construct email template
