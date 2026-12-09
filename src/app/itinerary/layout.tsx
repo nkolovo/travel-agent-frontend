@@ -295,7 +295,7 @@ export default function ItineraryLayout({ children }: { children: ReactNode }) {
             const agentName = localStorage.getItem('agentName') || searchParams.get('agent') || 'Your Personalized Trip Planner';
             const agentEmail = localStorage.getItem('agentEmail') || 'agent@travelagency.com';
             const agentPhone = localStorage.getItem('agentPhone') || '(555) 123-4567';
-            const companyName = 'Personally Travel';
+            const companyName = 'Travel Personally';
 
             // Construct email template
             const subject = encodeURIComponent(`Your Travel Itinerary - ${leadName}`);
