@@ -53,6 +53,12 @@ const STATUS_STYLES: Record<string, string> = {
   Template: "bg-purple-100 text-purple-800 border-purple-200",
 };
 
+// Header cells stay pinned while the itinerary table scrolls. Collapsed borders don't travel
+// with sticky cells, so the lines are drawn with inset shadows instead, and the cells sit 1px
+// higher so no row text peeks through the collapsed top border.
+const stickyHeaderCell =
+  "sticky -top-px z-10 p-2 border text-sm bg-gray-200 shadow-[inset_0_-1px_0_#d1d5db,inset_0_1px_0_#d1d5db]";
+
 export default function Dashboard() {
   const [itineraries, setItineraries] = useState<Itinerary[]>([]);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
@@ -392,9 +398,11 @@ export default function Dashboard() {
   };
 
   return (
-    <div>
+    // The page is a full-viewport scroll area so the itinerary table can take
+    // whatever height is left under the controls (see the table wrapper below).
+    <div className="h-dvh overflow-y-auto">
       {isAuthenticated ? (
-        <div className="container mx-auto p-8">
+        <div className="container mx-auto p-8 min-h-full flex flex-col">
           <h1 className="text-center text-3xl sm:text-4xl font-semibold text-gray-900 tracking-tight mb-6">Dashboard</h1>
           <div className="flex justify-left gap-3 mb-8">
             <button className="bg-blue-500 text-white px-4 py-2 rounded shadow hover:bg-blue-600" onClick={() => openItemModal()}>Add Item</button>
@@ -486,19 +494,28 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <table className="w-full border-collapse border border-gray-300 shadow-md">
+          {/* The itinerary table scrolls inside its own area instead of growing the page.
+              Tall screens (1050px+ viewport height, e.g. 1440p monitors, portrait tablets): it fills
+              the space left under the controls, so the page itself doesn't scroll.
+              Shorter screens (laptops, 1080p monitors, landscape tablets) don't have room for that,
+              so it is capped at the viewport height: scroll the page past the controls and the
+              table takes over the screen, with its rows scrolling inside it.
+              Short lists keep their natural height, and narrow screens scroll the table sideways
+              instead of squeezing the 15 columns. */}
+          <div className="overflow-auto max-h-[calc(100dvh-4rem)] [@media(min-height:1050px)]:max-h-none [@media(min-height:1050px)]:flex-[1_1_0] [@media(min-height:1050px)]:min-h-[20rem]">
+          <table className="w-full min-w-[1100px] border-collapse border border-gray-300 shadow-md">
             <thead className="bg-gray-200">
               <tr>
                 {Object.keys(columnMapping).map((col) => (
                   <th
                     key={col}
-                    className="p-2 border cursor-pointer text-sm"
+                    className={stickyHeaderCell + " cursor-pointer"}
                     onClick={() => handleSort(columnMapping[col])}
                   >
                     {col} {sortColumn === columnMapping[col] ? (sortOrder === "asc" ? "▲" : "▼") : ""}
                   </th>
                 ))}
-                <th className="p-2 border text-sm">Actions</th>
+                <th className={stickyHeaderCell}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -608,6 +625,7 @@ export default function Dashboard() {
             </tbody>
 
           </table>
+          </div>
         </div>
       ) : (
         <p>Redirecting...</p>
