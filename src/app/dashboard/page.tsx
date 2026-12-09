@@ -444,7 +444,7 @@ export default function Dashboard() {
           <h1 className="text-center text-3xl sm:text-4xl font-semibold text-gray-900 tracking-tight mb-6">Dashboard</h1>
           <div className="flex justify-left gap-3 mb-8">
             <button className="bg-blue-500 text-white px-4 py-2 rounded shadow hover:bg-blue-600" onClick={() => openItemModal()}>Add Item</button>
-            <button className="bg-emerald-500 text-white px-4 py-2 rounded shadow hover:bg-emerald-600" onClick={() => openSupplierModal()}>{canManage ? "Add/Edit Supplier" : "Add Supplier"}</button>
+            <button className="bg-emerald-500 text-white px-4 py-2 rounded shadow hover:bg-emerald-600" onClick={() => openSupplierModal()}>Add/Edit Supplier</button>
             {canManage && (
               <button className="bg-gray-700 text-white px-4 py-2 rounded shadow hover:bg-gray-800" onClick={() => router.push("/team")}>Team</button>
             )}
@@ -552,7 +552,7 @@ export default function Dashboard() {
             </thead>
             <tbody>
               {itineraries.map((itinerary) => {
-                // Planners see other planners' Templates only to copy them, not to open or change
+                // Planners see other planners' Templates (in countries they cover) only to copy them
                 const isOwn = canManage || itinerary.agent?.toLowerCase() === username.toLowerCase();
                 return (
                 <tr
@@ -677,7 +677,7 @@ export default function Dashboard() {
                     >
                       {copyingId === itinerary.id ? "Copying…" : "Copy"}
                     </button>
-                    {canManage && (
+                    {isOwn && (
                       <button
                         onClick={(e) => handleDeleteItinerary(itinerary, e)}
                         className="ml-3 text-red-600 hover:text-red-800 transition duration-150 text-lg font-bold"

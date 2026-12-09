@@ -46,6 +46,7 @@ export interface CurrentUser {
   phoneNumber?: string | null;
   role: string;
   active: boolean;
+  countries?: string[]; // Countries a planner covers: they see items, suppliers and templates there
 }
 
 export const authHeaders = (): Record<string, string> => ({

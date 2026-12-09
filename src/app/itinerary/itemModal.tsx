@@ -375,6 +375,7 @@ const ItemModal: React.FC<ItemModalProps> = ({ isOpen, closeModalItem, closeModa
                 number: newSupplierNumber,
                 email: newSupplierEmail,
                 url: newSupplierUrl,
+                country: country || null, // planners see suppliers by country
                 deleted: false
             };
 

@@ -79,6 +79,8 @@ export interface Item {
   supplierEmail?: string;
   supplierUrl?: string;
   notes?: string;
+  createdBy?: string | null; // Planner who added it; null for items from before this was tracked
+  editable?: boolean; // Whether the signed-in user may change or remove it (from the backend)
 }
 
 export interface Activity {
@@ -113,4 +115,7 @@ export interface Supplier {
   email?: string;
   url?: string;
   deleted: boolean;
+  country?: string | null; // Planners see suppliers in the countries they cover
+  createdBy?: string | null;
+  editable?: boolean;
 }

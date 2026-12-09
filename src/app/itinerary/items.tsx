@@ -290,6 +290,7 @@ const ItemList: React.FC<ItemListProps> = ({ items, onSelectItem, onChange }) =>
                       : null
                     }
                   </button>
+                  {item.editable !== false && (<>
                   <button
                     onClick={() => onItemEdit(item)}
                     className="text-gray-600 hover:text-blue-600 transition duration-150 p-1"
@@ -309,6 +310,7 @@ const ItemList: React.FC<ItemListProps> = ({ items, onSelectItem, onChange }) =>
                   >
                     <FiX />
                   </button>
+                  </>)}
                 </div>
               </li>
             ))

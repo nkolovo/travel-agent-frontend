@@ -16,7 +16,37 @@ import {
 
 const API = process.env.NEXT_PUBLIC_API_URL;
 
-const EMPTY_FORM = { username: "", fullName: "", email: "", phoneNumber: "", password: "", role: "PLANNER" as RoleName };
+const EMPTY_FORM = {
+  username: "", fullName: "", email: "", phoneNumber: "", password: "",
+  role: "PLANNER" as RoleName, countries: [] as string[],
+};
+
+// A dropdown of checkboxes for picking countries
+function CountryPicker({ all, selected, onChange, disabled }: {
+  all: string[];
+  selected: string[];
+  onChange: (countries: string[]) => void;
+  disabled?: boolean;
+}) {
+  const label = selected.length ? [...selected].sort().join(", ") : "No countries";
+  if (disabled) return <span>{label}</span>;
+  const toggle = (country: string) =>
+    onChange(selected.includes(country) ? selected.filter((c) => c !== country) : [...selected, country]);
+  return (
+    <details className="relative">
+      <summary className="cursor-pointer text-sm">{label}</summary>
+      <div className="absolute z-10 mt-1 bg-white border border-gray-300 rounded shadow-lg p-2 max-h-60 overflow-y-auto min-w-[12rem] text-left">
+        {all.map((country) => (
+          <label key={country} className="flex items-center gap-2 py-0.5 text-sm">
+            <input type="checkbox" checked={selected.includes(country)} onChange={() => toggle(country)} />
+            {country}
+          </label>
+        ))}
+        {all.length === 0 && <p className="text-gray-500 text-sm">No countries yet</p>}
+      </div>
+    </details>
+  );
+}
 
 // Reads the reason the backend gave, so the alert says why (e.g. "That username is taken")
 const errorText = async (res: Response) => {
@@ -35,6 +65,7 @@ export default function TeamPage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
+  const [allCountries, setAllCountries] = useState<string[]>([]);
 
   useEffect(() => {
     if (!localStorage.getItem("token")) {
@@ -48,6 +79,10 @@ export default function TeamPage() {
       }
       setMe(user);
       loadUsers();
+      fetch(`${API}/api/items/countries`, { headers: authHeaders() })
+        .then((res) => (res.ok ? res.json() : []))
+        .then(setAllCountries)
+        .catch(() => setAllCountries([]));
     });
   }, [router]);
 
@@ -156,6 +191,10 @@ export default function TeamPage() {
             {roleChoices.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
           </select>
         </div>
+        <div className="mt-3 flex items-center gap-2">
+          <span className="text-sm text-gray-700">Countries they cover:</span>
+          <CountryPicker all={allCountries} selected={form.countries} onChange={(countries) => setForm({ ...form, countries })} />
+        </div>
         <button type="submit" disabled={saving} className="mt-3 bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 disabled:bg-gray-400">
           {saving ? "Adding…" : "Add account"}
         </button>
@@ -164,7 +203,7 @@ export default function TeamPage() {
       <table className="w-full border-collapse border border-gray-300 shadow-md">
         <thead className="bg-gray-200">
           <tr>
-            {["Name", "Username", "Email", "Phone", "Role", "Status", "Actions"].map((h) => (
+            {["Name", "Username", "Email", "Phone", "Role", "Countries", "Status", "Actions"].map((h) => (
               <th key={h} className="p-2 border text-sm">{h}</th>
             ))}
           </tr>
@@ -195,6 +234,14 @@ export default function TeamPage() {
                     ROLE_LABELS[role as RoleName] ?? user.role
                   )}
                 </td>
+                <td className="p-2 border text-sm">
+                  <CountryPicker
+                    all={allCountries}
+                    selected={user.countries ?? []}
+                    disabled={!(canChange || isSelf)}
+                    onChange={(countries) => patchUser(user, "countries", { countries }, `Countries updated for ${user.fullName || user.username}`)}
+                  />
+                </td>
                 <td className="p-2 border text-sm text-center">{user.active ? "Active" : "Deactivated"}</td>
                 <td className="p-2 border text-sm text-center whitespace-nowrap">
                   {canChange && (
@@ -218,6 +265,7 @@ export default function TeamPage() {
         </tbody>
       </table>
       <p className="mt-3 text-xs text-gray-500">
+        Planners see the items, suppliers and templates in the countries they cover, and can only change the ones they added.
         Deactivated accounts can&apos;t sign in and keep their itineraries. An account that still has itineraries can&apos;t be deleted; reassign them from the dashboard first.
       </p>
 
