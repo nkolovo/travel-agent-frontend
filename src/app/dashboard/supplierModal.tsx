@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from "react";
 import type { Supplier } from "./../itinerary/types/types";
 import { FaTimes } from "react-icons/fa";
 import "./../styles/itemModal.css";
-import { authHeaders, fetchCurrentUser } from "../lib/roles";
+import { authHeaders } from "../lib/roles";
 
 interface ItemModalProps {
     isOpen: boolean; // Prop to control modal visibility
@@ -37,9 +37,8 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier, c
         loadCountries();
     }, []);
 
-    // Planners pick from the countries they cover; managers (or planners with none set) from all
+    // Planners pick from the countries they cover; managers from all
     const loadCountries = async () => {
-        const me = await fetchCurrentUser();
         let countries: string[] = [];
         try {
             const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/items/countries`, { headers: authHeaders() });
@@ -47,8 +46,8 @@ const SupplierModal: React.FC<ItemModalProps> = ({ isOpen, closeModalSupplier, c
         } catch (error) {
             console.error("Error fetching countries", error);
         }
-        const mine = me?.countries ?? [];
-        const options = !canEditExisting && mine.length > 0 ? mine : countries;
+        // The backend already limits planners to their own countries
+        const options = countries;
         setCountryOptions(options);
         if (options.length === 1) setSupplierCountry(options[0]);
     };
