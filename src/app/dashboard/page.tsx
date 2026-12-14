@@ -359,9 +359,21 @@ export default function Dashboard() {
     router.push(`/itinerary/${itinerary.id}?${queryString}`);
   }
 
-  // Sign-in is a JWT kept in the browser (the backend keeps no session), so
-  // logging out means forgetting the token and the planner's cached details.
-  const handleLogout = () => {
+  // Sign-in is a JWT kept in the browser. Logging out asks the backend to revoke it (so a copy
+  // of it stops working too), then forgets it and the planner's cached details. The local
+  // logout happens even if the backend can't be reached.
+  const handleLogout = async () => {
+    const token = localStorage.getItem("token");
+    if (token) {
+      try {
+        await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/auth/logout`, {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${token}` },
+        });
+      } catch (error) {
+        console.error("Logout request failed", error);
+      }
+    }
     ["token", "agentName", "agentEmail", "agentPhone"].forEach((key) => localStorage.removeItem(key));
     router.replace("/login");
   };
@@ -463,7 +475,7 @@ export default function Dashboard() {
             {canManage && (
               <button className="bg-gray-700 text-white px-4 py-2 rounded shadow hover:bg-gray-800" onClick={() => router.push("/team")}>Team</button>
             )}
-            <button className="ml-auto bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded shadow hover:bg-gray-100" onClick={handleLogout}>Log Out</button>
+            <button className="ml-auto bg-red-600 text-white px-4 py-2 rounded shadow hover:bg-red-700" onClick={handleLogout}>Log Out</button>
             {/* Render the modal */}
             {isItemModalOpen && <ItemModal isOpen={isItemModalOpen} closeModalItem={closeItemModal} />}
             {/* Render the modal */}
