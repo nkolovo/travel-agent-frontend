@@ -359,6 +359,13 @@ export default function Dashboard() {
     router.push(`/itinerary/${itinerary.id}?${queryString}`);
   }
 
+  // Sign-in is a JWT kept in the browser (the backend keeps no session), so
+  // logging out means forgetting the token and the planner's cached details.
+  const handleLogout = () => {
+    ["token", "agentName", "agentEmail", "agentPhone"].forEach((key) => localStorage.removeItem(key));
+    router.replace("/login");
+  };
+
   const [copyingId, setCopyingId] = useState<number | null>(null);
 
   const handleCopyItinerary = async (itinerary: Itinerary, e: React.MouseEvent) => {
@@ -456,6 +463,7 @@ export default function Dashboard() {
             {canManage && (
               <button className="bg-gray-700 text-white px-4 py-2 rounded shadow hover:bg-gray-800" onClick={() => router.push("/team")}>Team</button>
             )}
+            <button className="ml-auto bg-white text-gray-700 border border-gray-300 px-4 py-2 rounded shadow hover:bg-gray-100" onClick={handleLogout}>Log Out</button>
             {/* Render the modal */}
             {isItemModalOpen && <ItemModal isOpen={isItemModalOpen} closeModalItem={closeItemModal} />}
             {/* Render the modal */}
